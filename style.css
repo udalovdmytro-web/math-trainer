@@ -247,10 +247,16 @@ body {
     box-shadow: 0 4px 12px rgba(255, 184, 122, 0.4);
 }
 
-.mode-goatexam {
-    background: linear-gradient(135deg, #EFF8E2, #CBE8A8);
-    border-color: #A8D878;
-    box-shadow: 0 4px 12px rgba(168, 216, 120, 0.45);
+.mode-add2 {
+    background: linear-gradient(135deg, #FFE9EE, #FFC2CF);
+    border-color: #FF8FA3;
+    box-shadow: 0 4px 12px rgba(255, 143, 163, 0.45);
+}
+
+.mode-sub2 {
+    background: linear-gradient(135deg, #F3EAFF, #D8C2F0);
+    border-color: #B48FE0;
+    box-shadow: 0 4px 12px rgba(180, 143, 224, 0.45);
 }
 
 /* ===== ЧЕРЕЗ ДЕСЯТОК — make-ten picture ===== */

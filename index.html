@@ -12,7 +12,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=44">
+    <link rel="stylesheet" href="style.css?v=45">
     <!-- 🇬🇧 Модуль англійської — свій номер версії, його оновлює лише англійська сесія -->
     <link rel="stylesheet" href="english/english.css?v=1">
     
@@ -132,6 +132,18 @@
                 <div class="mode-label">Віднімання</div>
                 <div class="mode-desc">Віднімаємо числа</div>
             </div>
+            <div class="mode-card mode-add2" onclick="startGrade2('add2')" id="btn-add2">
+                <span class="mode-new">НОВЕ</span>
+                <div class="mode-icon">➕</div>
+                <div class="mode-label">Додавання (2 клас)</div>
+                <div class="mode-desc">Через десяток: 25 + 17, 38 + 6</div>
+            </div>
+            <div class="mode-card mode-sub2" onclick="startGrade2('sub2')" id="btn-sub2">
+                <span class="mode-new">НОВЕ</span>
+                <div class="mode-icon">➖</div>
+                <div class="mode-label">Віднімання (2 клас)</div>
+                <div class="mode-desc">Через десяток: 64 − 8, 43 − 15</div>
+            </div>
             <div class="mode-card mode-multiplication" onclick="showSubMenu('multiplication')" id="btn-multiplication">
                 <div class="mode-icon">✖️</div>
                 <div class="mode-label">Множення</div>
@@ -155,18 +167,8 @@
             <div class="mode-card mode-blitz" onclick="startBlitzMode()" id="btn-blitz">
                 <div class="mode-icon">⏱️</div>
                 <div class="mode-label">Бліц-Турнір</div>
-                <div class="mode-desc">60 секунд на максимум</div>
+                <div class="mode-desc">60 секунд: 8 + 5, 13 − 7 — через десяток</div>
                 <div class="diff-reward" style="margin-top: 5px;">+1 💰 / правильна</div>
-            </div>
-            <div class="mode-card mode-exam" onclick="startExam()" id="btn-exam">
-                <div class="mode-icon">📝</div>
-                <div class="mode-label">Екзамен</div>
-                <div class="mode-desc">Вся таблиця множення — 100 прикладів</div>
-            </div>
-            <div class="mode-card mode-goatexam" onclick="startGoatExam()" id="btn-goatexam">
-                <div class="mode-icon">🌷</div>
-                <div class="mode-label">Тренування на Весну</div>
-                <div class="mode-desc">100 прикладів ± до 30 через десяток. Помилка — пояснення!</div>
             </div>
         </div>
 
@@ -560,8 +562,8 @@
         </div>
     </div>
 
-    <script src="firebase-config.js?v=44"></script>
-    <script src="main.js?v=44"></script>
+    <script src="firebase-config.js?v=45"></script>
+    <script src="main.js?v=45"></script>
     <!-- 🇬🇧 Модуль англійської (реєструється через registerSubject) — свій номер версії -->
     <script src="english/english.js?v=1"></script>
 </body>

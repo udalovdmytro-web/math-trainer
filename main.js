@@ -59,12 +59,10 @@ const CONFIG = {
     easyDailyAnswers: 20,    // скільки відповідей на «легкому» контенті (2/5) оплачується за день ≈ одна сесія
     examMaxErrors: 2,        // exam is passed with fewer than 3 mistakes (i.e. ≤ this many)
     examPassBonus: 50,       // coins for passing the exam
-    goatExamMax: 30,         // goat exam: +/− within this bound (crossing-ten only)
-    goatOpMin: 3,            // «Тренування на Весну»: скільки додаємо / віднімаємо — від goatOpMin
-    goatOpMax: 19,           //   до goatOpMax (25−8, 8+15, 24−13), завжди з переходом через десяток
-    goatExamPassBonus: 100,
+    grade2OpMin: 3,          // «Додавання / Віднімання (2 клас)»: що додаємо / віднімаємо — від grade2OpMin
+    grade2OpMax: 19,         //   до grade2OpMax (25 + 17, 64 − 8), завжди з переходом через десяток
     tensStepsRounds: 10,     // «Через десяток → Крок за кроком»: прикладів у рівні (кожен — 3 відповіді)
-    bondsDailyAnswers: 20,   // «Друзі числа 10» — легкий рівень: оплачується стільки відповідей на день  // coins for passing the goat exam (the real prize is the Goat Simulator DLC)
+    bondsDailyAnswers: 20,   // «Друзі числа 10» — легкий рівень: оплачується стільки відповідей на день
     // Ставки модуля англійської (english/english.js). Їх змінює лише математична сесія —
     // модуль читає ці числа й нараховує монети тільки через awardCoins().
     english: {
@@ -100,14 +98,18 @@ const MODE_META = {
     logic:          { icon: '🧩', label: 'Логіка',      color: 'var(--peach)',      reward: 1 },
     blitz:          { icon: '⏱️', label: 'Бліц-Турнір', color: 'var(--yellow)',     reward: 1 },
     exam:           { icon: '📝', label: 'Екзамен',     color: 'var(--gold)' }, // reward handled at completion
-    goatexam:       { icon: '🌷', label: 'Тренування на Весну', color: '#CBE8A8' }, // бонус за проходження в кінці, як в екзамені
+    add2:           { icon: '➕', label: 'Додавання (2 клас)',  color: '#FFC2CF', reward: 1 },
+    sub2:           { icon: '➖', label: 'Віднімання (2 клас)', color: '#D8C2F0', reward: 1 },
+    // Режим прибрано з гри (грудень 2026) — запис лишається, щоб старі сесії гарно показувались
+    // в календарі та звіті для батьків.
+    goatexam:       { icon: '🌷', label: 'Тренування на Весну', color: '#CBE8A8' },
     tens:           { icon: '🔟', label: 'Через десяток', color: '#FFD8A8', reward: 1, crossingReward: 1 }
 };
 
-// Режими з готовою чергою на 100 прикладів і бонусом за проходження (без монет за відповідь).
-// id «goatexam» лишився від «Екзамену козла» — зараз це «Тренування на Весну»; не перейменовуємо,
-// щоб не зламати історію та статистику.
-function isExamMode(mode) { return mode === 'exam' || mode === 'goatexam'; }
+// Режим з готовою чергою на 100 прикладів і бонусом за проходження (без монет за відповідь).
+// Екзамен зараз прибрано з меню (грудень 2026), код лишився — повернути: картка в index.html
+// і 'exam' у списках isResumableMode / isResumableModeName.
+function isExamMode(mode) { return mode === 'exam'; }
 
 // «Тихий» екзамен — без підказок «правильно/ні» під час проходження. Тепер це лише множення:
 // «Тренування на Весну» показує результат і пояснює кожну помилку.
@@ -274,7 +276,7 @@ function updateEconomyUI() {
 }
 
 // Режими, які по черзі стають «завданням дня» (бліц та екзамен — ні)
-const DAILY_TASK_MODES = ['addition', 'multiplication', 'subtraction', 'logic', 'division', 'plusminus', 'tens'];
+const DAILY_TASK_MODES = ['addition', 'multiplication', 'subtraction', 'logic', 'division', 'plusminus', 'tens', 'add2', 'sub2'];
 
 // Чи зараховується цей рівень у завдання дня. «Через десяток» — лише «Сам» і «Великі числа»:
 // «Друзі числа 10» надто легкі, а «Крок за кроком» — це підказка, а не самостійний рахунок.
@@ -435,7 +437,9 @@ async function handleLogin() {
             state.blitzRecord = data.blitzRecord || 0;
             state.history = data.history || [];
             state.stats = data.stats || {};
-            state.session = data.activeSession || null;
+            // Незакінчена сесія режиму, якого вже немає в меню (Весна, екзамен), — відкидаємо
+            const snap = data.activeSession || null;
+            state.session = snap && isResumableModeName(snap.mode) ? snap : null;
         } else {
             // New user
             state.coins = 0;
@@ -551,12 +555,12 @@ function goToMenu() {
 // A started 20-question game or exam is saved after every question and must be
 // finished — pressing "back" no longer restarts it; the child resumes where they left off.
 function isResumableMode() {
-    return ['addition', 'subtraction', 'multiplication', 'division', 'logic', 'exam', 'goatexam', 'plusminus', 'tens'].includes(state.mode);
+    return ['addition', 'subtraction', 'multiplication', 'division', 'logic', 'plusminus', 'tens', 'add2', 'sub2'].includes(state.mode);
 }
 
 // Modes that get a per-question results table at the end (example / right-wrong / seconds)
 function hasResultsTable(mode) {
-    return ['addition', 'subtraction', 'plusminus', 'tens'].includes(mode);
+    return ['addition', 'subtraction', 'plusminus', 'tens', 'add2', 'sub2'].includes(mode);
 }
 
 function persistSession() {
@@ -600,7 +604,7 @@ function updateResumeBanner() {
 }
 
 function isResumableModeName(mode) {
-    return ['addition', 'subtraction', 'multiplication', 'division', 'logic', 'exam', 'goatexam', 'plusminus', 'tens'].includes(mode);
+    return ['addition', 'subtraction', 'multiplication', 'division', 'logic', 'plusminus', 'tens', 'add2', 'sub2'].includes(mode);
 }
 
 // Скидання незакінченої сесії — кнопка ✖ на банері «Продовжити» в меню.
@@ -1080,8 +1084,15 @@ function generateProblem() {
     }
 
     switch (state.mode) {
-        case 'exam':
-        case 'goatexam': {
+        case 'add2':
+        case 'sub2': {
+            const pick = pickWeightedFact(buildGrade2Pool(state.mode));
+            a = pick.a; b = pick.b; answer = pick.answer;
+            opSymbol = pick.opSymbol;
+            break;
+        }
+
+        case 'exam': {
             // Pull the pre-built fact for this question number
             const item = state.examQueue[state.round - 1] || state.examQueue[0];
             a = item.a; b = item.b; answer = item.answer;
@@ -1336,106 +1347,66 @@ function startExam() {
     nextProblem();
 }
 
-// ===== 🌷 ТРЕНУВАННЯ НА ВЕСНУ (колишній «Симулятор екзамену козла», id — goatexam) =====
-// 100 прикладів на + і − у межах goatExamMax (30); додаємо / віднімаємо goatOpMin..goatOpMax
-// (3–19): 25−8, 8+15, 24−13. УСІ з переходом через десяток — дивимось на одиниці:
-// додавання — одиниці a + одиниці b > 10; віднімання — позика (одиниці a < одиниць b).
-// Тож 2+3, 15+1, 26−4 чи 25−15 не трапляються. На кожну помилку — пояснення (springHint).
-function buildGoatCrossingPools() {
-    const max = CONFIG.goatExamMax;
-    const addPool = [], subPool = [];
-    for (let b = CONFIG.goatOpMin; b <= CONFIG.goatOpMax; b++) {
-        for (let a = 2; a + b <= max; a++) {
-            if ((a % 10) + (b % 10) > 10) {
-                addPool.push({ a, b, answer: a + b, opSymbol: '+', factKey: `a:${a}+${b}` });
-            }
-        }
-        for (let a = b + 1; a <= max; a++) {
-            if ((a % 10) < (b % 10)) {
-                subPool.push({ a, b, answer: a - b, opSymbol: '−', factKey: `s:${a}-${b}` });
+// ===== ➕➖ 2 КЛАС: двозначне ± 3..19 з переходом через десяток =====
+// 25 + 17, 64 − 8, 43 − 15. Перше число — двозначне, не кругле (11..99 без 20, 30…);
+// друге — grade2OpMin..grade2OpMax без 10. Перехід визначаємо по одиницях:
+// додавання — одиниці в сумі > 10 (25 + 15 = 40 не беремо), сума ≤ 99;
+// віднімання — позика (одиниць у зменшуваному менше, ніж у від'ємнику).
+function buildGrade2Pool(mode) {
+    const pool = [];
+    for (let a = 11; a <= 99; a++) {
+        if (a % 10 === 0) continue;
+        for (let b = CONFIG.grade2OpMin; b <= CONFIG.grade2OpMax; b++) {
+            if (b % 10 === 0) continue;
+            if (mode === 'add2') {
+                if ((a % 10) + (b % 10) > 10 && a + b <= 99) {
+                    pool.push({ a, b, answer: a + b, opSymbol: '+', factKey: `a:${a}+${b}` });
+                }
+            } else if (a > b && (a % 10) < (b % 10)) {
+                pool.push({ a, b, answer: a - b, opSymbol: '−', factKey: `s:${a}-${b}` });
             }
         }
     }
-    return { addPool, subPool };
+    return pool;
 }
 
-// Покрокове пояснення «як треба було рахувати» для прикладу через десяток.
-// Двоцифрове число розкладаємо: спершу десяток, потім одиниці через круглий десяток.
-//   17 + 6  → 17 + 3 = 20, лишилось 3 → 20 + 3 = 23
-//   8 + 15  → 8 + 10 = 18; 18 + 2 = 20, лишилось 3 → 20 + 3 = 23
-//   24 − 15 → 24 − 10 = 14; 14 − 4 = 10, ще 1 → 10 − 1 = 9
-function springHint(a, b, op, answer) {
+function startGrade2(mode) {
+    if (blockedBySession()) return;
+    state.mode = mode;
+    state.crossingTens = false;
+    state.tensLevel = null;
+    state.factors = null;
+    state.difficultyLabel = '2 клас';
+    startGame();
+}
+
+// Покрокове пояснення: спершу десяток, потім одиниці через круглий десяток.
+//   25 + 17 → 25 + 10 = 35; 35 + 7: до 40 бракує 5 → 35 + 5 = 40, лишилось 2 → 42
+//   64 − 8  → спочатку до 60: 64 − 4 = 60, ще 4 → 60 − 4 = 56
+//   43 − 15 → 43 − 10 = 33; 33 − 5: до 30 → 33 − 3 = 30, ще 2 → 28
+function grade2HintText(a, b, op, answer) {
     const tens = Math.floor(b / 10) * 10, units = b % 10;
-    // один крок через круглий десяток: «до 20 → 17 + 3 = 20, лишилось 3 → 20 + 3 = 23»
-    const viaTen = cur => {
-        if (op === '+') {
-            const toTen = 10 - (cur % 10), round = cur + toTen, rest = units - toTen;
-            return `спочатку до ${round} → ${cur} + ${toTen} = ${round}, лишилось ${rest} → ${round} + ${rest} = ${answer}`;
-        }
-        const toTen = cur % 10, round = cur - toTen, rest = units - toTen;
-        if (toTen === 0) return `${cur} − ${units} = ${answer}`;
-        return `спочатку до ${round} → ${cur} − ${toTen} = ${round}, ще ${rest} → ${round} − ${rest} = ${answer}`;
-    };
-    if (!tens) return `💡 ${a} ${op} ${b}: ${viaTen(a)}`;
     const cur = op === '+' ? a + tens : a - tens;
+    const t = tensSplit(cur, units, op);
+    const via = op === '+'
+        ? `до ${t.round} бракує ${t.first}: ${cur} + ${t.first} = ${t.round}, лишилось ${t.rest} → ${t.round} + ${t.rest} = ${answer}`
+        : `спочатку до ${t.round}: ${cur} − ${t.first} = ${t.round}, ще ${t.rest} → ${t.round} − ${t.rest} = ${answer}`;
+    if (!tens) return `💡 ${a} ${op} ${b} = ${answer}\n${via}`;
     return [
-        `💡 Як рахувати ${a} ${op} ${b}:`,
+        `💡 ${a} ${op} ${b} = ${answer}`,
         `1) Спочатку десяток: ${a} ${op} ${tens} = ${cur}`,
-        `2) Тепер ${cur} ${op} ${units}: ${viaTen(cur)}`,
+        `2) Тепер ${cur} ${op} ${units}: ${via}`,
     ].join('\n');
 }
 
-// Зважений відбір без повторів: слабкі/повільні факти мають більший шанс потрапити
-function pickGoatHalf(pool, count) {
-    const scored = pool.map(f => ({ f, s: factWeight(f.factKey) * (0.5 + Math.random()) }));
-    scored.sort((x, y) => y.s - x.s);
-    return scored.slice(0, count).map(e => ({ ...e.f }));
-}
-
-function buildGoatExamQueue() {
-    const { addPool, subPool } = buildGoatCrossingPools();
-    const queue = shuffleArray(pickGoatHalf(addPool, 50).concat(pickGoatHalf(subPool, 50)));
-    // Avoid the same fact appearing twice in a row
-    for (let i = 1; i < queue.length; i++) {
-        if (queue[i].factKey === queue[i - 1].factKey) {
-            for (let j = i + 1; j < queue.length; j++) {
-                if (queue[j].factKey !== queue[i - 1].factKey) {
-                    [queue[i], queue[j]] = [queue[j], queue[i]];
-                    break;
-                }
-            }
-        }
-    }
-    return queue;
-}
-
-function startGoatExam() {
-    state.sessionCoins = 0;
-    if (blockedBySession()) return; // resume the unfinished session instead of restarting
-    state.mode = 'goatexam';
-    state.inputMode = 'numpad';
-    state.difficultyLabel = 'Тренування на Весну 🌷';
-    state.crossingTens = false;
-    state.factors = null;
-    state.examQueue = buildGoatExamQueue();
-    state.examResults = [];
-    state.totalRounds = state.examQueue.length; // 100
-    state.score = 0;
-    state.round = 0;
-    state.sessionCorrect = 0;
-    state.numpadValue = '';
-
-    if (blitzTimer) clearInterval(blitzTimer);
-    const btd = document.getElementById('blitz-timer-display');
-    if (btd) btd.style.display = 'none';
-    document.getElementById('progress-display').style.display = 'block';
-    // Тренування: рахунок видно, помилки пояснюємо одразу
-    document.getElementById('score-display').style.display = '';
-    document.getElementById('score-value').textContent = '0';
-    document.getElementById('progress-total').textContent = state.totalRounds;
-
-    showScreen('screen-game');
-    nextProblem();
+// Помилка — пояснення з картинкою кроку «через круглий десяток»; висить, доки не закриють (×)
+function showGrade2Hint(p) {
+    const units = p.b % 10, tens = p.b - units;
+    const cur = p.opSymbol === '+' ? p.a + tens : p.a - tens;
+    document.getElementById('hint-text').textContent = grade2HintText(p.a, p.b, p.opSymbol, p.answer);
+    const vis = document.getElementById('hint-visual');
+    if (vis) { vis.innerHTML = tensPictureHTML(cur, units, p.opSymbol, 3); vis.style.display = 'flex'; }
+    document.getElementById('hint').classList.add('show');
 }
 
 function nextProblem() {
@@ -2162,12 +2133,6 @@ function handleResult(correct, userAnswer, btnElement) {
         return;
     }
 
-    // Тренування на Весну веде той самий журнал, що й екзамен (таблиця, помилки, історія)
-    if (state.mode === 'goatexam') {
-        const p = state.currentProblem;
-        state.examResults.push({ a: p.a, b: p.b, op: p.opSymbol, answer: p.answer, user: userAnswer, correct, timeMs: timeTaken });
-    }
-
     // Per-question log for the end-of-session results table (+/- family)
     if (hasResultsTable(state.mode)) {
         const p = state.currentProblem;
@@ -2231,13 +2196,14 @@ function handleResult(correct, userAnswer, btnElement) {
         if (state.mode === 'tens') {
             showTensHint(state.currentProblem);
             hintPaused = true;
-        } else if (['addition', 'subtraction', 'plusminus', 'goatexam'].includes(state.mode)) {
+        } else if (state.mode === 'add2' || state.mode === 'sub2') {
+            showGrade2Hint(state.currentProblem);
+            hintPaused = true;
+        } else if (['addition', 'subtraction', 'plusminus'].includes(state.mode)) {
             const p = state.currentProblem;
-            const h = state.mode === 'goatexam'
-                ? springHint(p.a, p.b, p.opSymbol, p.answer)
-                : (p.a >= 10 && p.b >= 10
-                    ? columnHint(p.a, p.b, p.opSymbol, p.answer)
-                    : makeTenHint(p.a, p.b, p.opSymbol, p.answer));
+            const h = p.a >= 10 && p.b >= 10
+                ? columnHint(p.a, p.b, p.opSymbol, p.answer)
+                : makeTenHint(p.a, p.b, p.opSymbol, p.answer);
             if (h) {
                 document.getElementById('hint-text').textContent = h;
                 document.getElementById('hint').classList.add('show');
@@ -2285,7 +2251,6 @@ function showCompletion() {
     let percent = total > 0 ? Math.round((correct / total) * 100) : 0;
 
     const isExam = isExamMode(state.mode);
-    const isGoat = state.mode === 'goatexam';
     const examErrors = total - correct;
     const examPassed = examErrors <= CONFIG.examMaxErrors;
     const examMistakes = isExam ? state.examResults.filter(r => !r.correct)
@@ -2305,7 +2270,7 @@ function showCompletion() {
     // Save to history (exams also store mistakes + pass flag + avg time for later analysis)
     // Фактично нараховані монети за сесію (+ бонус за складений екзамен) — для звіту батькам
     const earnedCoins = answerCoins +
-        (isExam && examPassed ? (isGoat ? CONFIG.goatExamPassBonus : CONFIG.examPassBonus) : 0);
+        (isExam && examPassed ? CONFIG.examPassBonus : 0);
     saveSession(state.mode, state.difficultyLabel || modeLabel(state.mode), correct, total,
         isExam ? { mistakes: examMistakes, passed: examPassed, avgMs: examAvgMs, coins: earnedCoins }
                : { coins: earnedCoins });
@@ -2328,27 +2293,18 @@ function showCompletion() {
             subtitle.textContent = `Час вийшов! Твій рекорд: ${state.blitzRecord}`;
         }
     } else if (isExam) {
-        const passBonus = isGoat ? CONFIG.goatExamPassBonus : CONFIG.examPassBonus;
+        const passBonus = CONFIG.examPassBonus;
         if (examPassed) {
-            completeEmoji.textContent = isGoat ? '🌷' : '🏆';
-            if (isGoat) {
-                subtitle.textContent = (examErrors === 0
-                    ? 'Тренування на Весну пройдено без помилок! 🌷'
-                    : `Тренування на Весну пройдено! Помилок: ${examErrors}. 🌷`)
-                    + ` +${passBonus} 💰`;
-            } else {
-                subtitle.textContent = (examErrors === 0
-                    ? 'Екзамен складено без помилок!'
-                    : `Екзамен складено! Помилок: ${examErrors}.`) + ` +${passBonus} 💰`;
-            }
+            completeEmoji.textContent = '🏆';
+            subtitle.textContent = (examErrors === 0
+                ? 'Екзамен складено без помилок!'
+                : `Екзамен складено! Помилок: ${examErrors}.`) + ` +${passBonus} 💰`;
             state.coins += passBonus;
             updateEconomyUI();
             saveGame(true);
         } else {
-            completeEmoji.textContent = isGoat ? '🌱' : '💪';
-            subtitle.textContent = isGoat
-                ? `Помилок: ${examErrors} (щоб пройти — щонайбільше 2). Переглянь пояснення і спробуй ще! 💪`
-                : `Не склав: ${examErrors} помилок (треба менше 3). Подивись, де саме, і спробуй ще!`;
+            completeEmoji.textContent = '💪';
+            subtitle.textContent = `Не склав: ${examErrors} помилок (треба менше 3). Подивись, де саме, і спробуй ще!`;
         }
     } else {
         if (percent === 100) {
@@ -2401,13 +2357,10 @@ function showCompletion() {
     }
 
     // +/- family: per-question results table (example / right-wrong / seconds).
-    // The goat exam gets the same full table built from its exam log — повна статистика.
     const resultsEl = document.getElementById('complete-results');
     if (resultsEl) {
         resultsEl.innerHTML = '';
-        const tableLog = isGoat
-            ? state.examResults.map(r => ({ label: `${r.a} ${r.op} ${r.b} = ${r.answer}`, user: r.user, correct: r.correct, timeMs: r.timeMs || 0 }))
-            : (hasResultsTable(state.mode) ? (state.sessionLog || []) : []);
+        const tableLog = hasResultsTable(state.mode) ? (state.sessionLog || []) : [];
         if (tableLog.length) {
             let rows = '';
             tableLog.forEach(r => {
@@ -2453,7 +2406,6 @@ function showCompletion() {
 
 function playAgain() {
     if (state.mode === 'exam') startExam();
-    else if (state.mode === 'goatexam') startGoatExam();
     else startGame();
 }
 
@@ -2622,12 +2574,12 @@ function sessionCoinsOf(h) {
     if (typeof h.coins === 'number') return { coins: h.coins, exact: true };
     const d = h.difficulty || '';
     const meta = MODE_META[h.mode] || {};
-    let per = isExamMode(h.mode) ? (h.mode === 'goatexam' ? 1 : 0)
-                                 : (d === 'Через десяток' ? (meta.crossingReward || 2) : (meta.reward || 1));
+    let per = (h.mode === 'exam' || h.mode === 'goatexam') ? 0
+            : (d === 'Через десяток' ? (meta.crossingReward || 2) : (meta.reward || 1));
     if (h.mode === 'multiplication' && /^На [25]$/.test(d)) per = 0; // денний ліміт
     let c = (h.correct || 0) * per;
     if (h.mode === 'exam' && h.passed) c += CONFIG.examPassBonus;
-    if (h.mode === 'goatexam' && h.passed) c += CONFIG.goatExamPassBonus;
+    if (h.mode === 'goatexam' && h.passed) c += 100; // бонус прибраного «Тренування на Весну»
     return { coins: c, exact: false };
 }
 
