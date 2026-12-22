@@ -2869,6 +2869,40 @@ function createFloatingDecorations() {
     }
 }
 
+// 🎄 Новорічна гирлянда вгорі екрана: провід провисає дугами, лампочки висять на ньому
+// й по черзі мерехтять (дві групи — як справжня гирлянда). Перемальовується при зміні
+// ширини (поворот телефона). Стилі — у блоці теми наприкінці style.css.
+const GARLAND_COLORS = ['#FF4D6D', '#FFD43B', '#51CF66', '#4DABF7', '#F783AC', '#FF922B'];
+function createGarland() {
+    const el = document.getElementById('garland');
+    if (!el) return;
+    const w = Math.max(320, window.innerWidth);
+    const P = 64;                                   // ширина однієї дуги, px
+    const top = 3, sag = 24;                        // кріплення і контрольна точка дуги
+    const n = Math.ceil(w / P);
+    let path = `M0 ${top}`;
+    for (let k = 0; k < n; k++) path += ` Q${k * P + P / 2} ${sag} ${(k + 1) * P} ${top}`;
+    let html = `<svg class="garland-wire" width="${n * P}" height="30" viewBox="0 0 ${n * P} 30"><path d="${path}"/></svg>`;
+    let i = 0;
+    for (let k = 0; k < n; k++) {
+        [0.3, 0.7].forEach(t => {
+            const x = k * P + t * P;
+            const y = (1 - t) * (1 - t) * top + 2 * t * (1 - t) * sag + t * t * top; // точка на дузі
+            const tilt = t < 0.5 ? 12 : -12;
+            const c = GARLAND_COLORS[i % GARLAND_COLORS.length];
+            html += `<span class="garland-bulb g${i % 2}" style="left:${x}px;top:${y - 1}px;--c:${c};transform:rotate(${tilt}deg)"></span>`;
+            i++;
+        });
+    }
+    el.innerHTML = html;
+}
+
+let garlandResizeTimer = null;
+window.addEventListener('resize', () => {
+    clearTimeout(garlandResizeTimer);
+    garlandResizeTimer = setTimeout(createGarland, 200);
+});
+
 // ===== ACHIEVEMENTS =====
 const ACHIEVEMENTS_DEF = [
     { id: 'first_blood', title: 'Перший крок', desc: 'Виріши 1 приклад', emoji: '🐣', requirement: { type: 'total', count: 1 } },
@@ -3068,6 +3102,7 @@ function buyRobloxTime(minutes, cost) {
 
 // ===== INIT =====
 createFloatingDecorations();
+createGarland();
 
 // Polyfill roundRect if needed
 if (!CanvasRenderingContext2D.prototype.roundRect) {
