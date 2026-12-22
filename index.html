@@ -12,7 +12,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=47">
+    <link rel="stylesheet" href="style.css?v=48">
     <!-- 🇬🇧 Модуль англійської — свій номер версії, його оновлює лише англійська сесія -->
     <link rel="stylesheet" href="english/english.css?v=1">
     
@@ -118,8 +118,19 @@
         </div>
 
         <div class="menu-container">
-            <div class="mode-card mode-tens" onclick="showSubMenu('tens')" id="btn-tens">
+            <div class="mode-card mode-fix" onclick="startFix()" id="btn-fix">
                 <span class="mode-new">НОВЕ</span>
+                <div class="mode-icon">🩹</div>
+                <div class="mode-label">Робота над помилками</div>
+                <div class="mode-desc" id="fix-desc"></div>
+            </div>
+            <div class="mode-card mode-words" onclick="showSubMenu('words')" id="btn-words">
+                <span class="mode-new">НОВЕ</span>
+                <div class="mode-icon">📚</div>
+                <div class="mode-label">Задачі</div>
+                <div class="mode-desc">Прочитай умову і порахуй</div>
+            </div>
+            <div class="mode-card mode-tens" onclick="showSubMenu('tens')" id="btn-tens">
                 <div class="mode-icon">🔟</div>
                 <div class="mode-label">Через десяток</div>
                 <div class="mode-desc">Урок з картинками і тренування: 8 + 5, 13 − 7, 27 + 5</div>
@@ -135,13 +146,11 @@
                 <div class="mode-desc">Віднімаємо числа</div>
             </div>
             <div class="mode-card mode-add2" onclick="startGrade2('add2')" id="btn-add2">
-                <span class="mode-new">НОВЕ</span>
                 <div class="mode-icon">➕</div>
                 <div class="mode-label">Додавання (2 клас)</div>
                 <div class="mode-desc">Через десяток: 25 + 17, 38 + 6</div>
             </div>
             <div class="mode-card mode-sub2" onclick="startGrade2('sub2')" id="btn-sub2">
-                <span class="mode-new">НОВЕ</span>
                 <div class="mode-icon">➖</div>
                 <div class="mode-label">Віднімання (2 клас)</div>
                 <div class="mode-desc">Через десяток: 64 − 8, 43 − 15</div>
@@ -248,6 +257,7 @@
 
         <!-- Problem display -->
         <div class="problem-container" id="problem-container">
+            <div class="word-text" id="word-text" style="display:none;"></div>
             <div class="problem-text" id="problem-text">
                 <span class="problem-num" id="num-a">3</span>
                 <span class="problem-op" id="op">+</span>
@@ -564,8 +574,8 @@
         </div>
     </div>
 
-    <script src="firebase-config.js?v=47"></script>
-    <script src="main.js?v=47"></script>
+    <script src="firebase-config.js?v=48"></script>
+    <script src="main.js?v=48"></script>
     <!-- 🇬🇧 Модуль англійської (реєструється через registerSubject) — свій номер версії -->
     <script src="english/english.js?v=1"></script>
 </body>

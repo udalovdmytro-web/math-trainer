@@ -3073,3 +3073,52 @@ body {
     background: var(--gold);
     color: #4A3500;
 }
+
+/* ===== 🩹 РОБОТА НАД ПОМИЛКАМИ і 📚 ЗАДАЧІ ===== */
+.mode-fix {
+    background: linear-gradient(135deg, #FFEDE2, #FFC9A8);
+    border-color: #FF9F6B;
+    box-shadow: 0 4px 12px rgba(255, 159, 107, 0.45);
+}
+
+.mode-words {
+    background: linear-gradient(135deg, #E2F6FA, #A8DDE8);
+    border-color: #5FBFD2;
+    box-shadow: 0 4px 12px rgba(95, 191, 210, 0.45);
+}
+
+.word-text {
+    font-size: 1.3rem;
+    font-weight: 700;
+    line-height: 1.45;
+    color: var(--text);
+}
+
+.word-text b {
+    font-weight: 900;
+    font-size: 1.15em;
+    color: #C2255C;
+}
+
+/* мітка «НОВЕ» не має налазити на опис */
+.mode-fix .mode-desc,
+.mode-words .mode-desc { padding-top: 16px; }
+
+/* Невисокий екран (телефон із панелями браузера): гра разом із кнопкою ✓ вміщається без прокрутки */
+@media (max-height: 760px) and (max-width: 600px) {
+    #screen-game .game-header { flex-wrap: nowrap; gap: 6px; margin-bottom: 8px; }
+    #screen-game .game-header .back-btn { padding: 8px 10px; font-size: 0.85rem; white-space: nowrap; }
+    #screen-game .game-stats { gap: 6px; }
+    #screen-game .game-economy,
+    #screen-game .score-display,
+    #screen-game .progress-display { padding: 6px 8px; font-size: 0.9rem; white-space: nowrap; }
+    #screen-game .score-value,
+    #screen-game .score-star,
+    #screen-game .game-economy span { font-size: 0.95rem; }
+    #screen-game .progress-bar-container { margin-bottom: 10px; }
+    #screen-game .problem-container { padding: 18px 14px 14px; margin-bottom: 6px; }
+    #screen-game .word-text { font-size: 1.15rem; line-height: 1.35; }
+    #screen-game .feedback { height: 32px; font-size: 1.6rem; margin-bottom: 2px; }
+    #screen-game .numpad-display { padding: 6px 12px; font-size: 1.7rem; margin-bottom: 8px; }
+    #screen-game .numpad-grid { gap: 8px; }
+}

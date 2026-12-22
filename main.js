@@ -29,6 +29,9 @@ const state = {
     crossingInputValue: '',
     crossingMiss: false, // у поточному прикладі «Крок за кроком» уже була помилка
     tensLevel: null,     // «Через десяток»: 'bonds' | 'steps' | 'self' | 'big'
+    wordLevel: null,     // «Задачі»: 'w1' (1 дія) | 'w2' (2 дії)
+    queue: [],           // готовий список прикладів рівня «Робота над помилками»
+    pendingProblem: null, // приклад зі знімка: після «Продовжити» показуємо саме його
     // Calendar
     calendarYear: new Date().getFullYear(),
     calendarMonth: new Date().getMonth(),
@@ -61,6 +64,10 @@ const CONFIG = {
     examPassBonus: 50,       // coins for passing the exam
     grade2OpMin: 3,          // «Додавання / Віднімання (2 клас)»: що додаємо / віднімаємо — від grade2OpMin
     grade2OpMax: 19,         //   до grade2OpMax (25 + 17, 64 − 8), завжди з переходом через десяток
+    fixRounds: 10,           // «Робота над помилками»: найбільше прикладів у рівні
+    wordRounds: 10,          // «Задачі»: задач у рівні
+    dailyDivisionMin: 3,     // ділення закриває завдання дня, лише якщо в рівні щонайменше стільки різних чисел
+    statsCap: 1500,          // скільки прикладів тримаємо в статистиці (ліміт індексів документа Firestore)
     tensStepsRounds: 10,     // «Через десяток → Крок за кроком»: прикладів у рівні (кожен — 3 відповіді)
     bondsDailyAnswers: 20,   // «Друзі числа 10» — легкий рівень: оплачується стільки відповідей на день
     // Ставки модуля англійської (english/english.js). Їх змінює лише математична сесія —
@@ -98,6 +105,8 @@ const MODE_META = {
     logic:          { icon: '🧩', label: 'Логіка',      color: 'var(--peach)',      reward: 1 },
     blitz:          { icon: '⏱️', label: 'Бліц-Турнір', color: 'var(--yellow)',     reward: 1 },
     exam:           { icon: '📝', label: 'Екзамен',     color: 'var(--gold)' }, // reward handled at completion
+    fix:            { icon: '🩹', label: 'Робота над помилками', color: '#FFC9A8', reward: 1 },
+    words:          { icon: '📚', label: 'Задачі',      color: '#A8DDE8', reward: 1 },
     add2:           { icon: '➕', label: 'Додавання (2 клас)',  color: '#FFC2CF', reward: 1 },
     sub2:           { icon: '➖', label: 'Віднімання (2 клас)', color: '#D8C2F0', reward: 1 },
     // Режим прибрано з гри (грудень 2026) — запис лишається, щоб старі сесії гарно показувались
@@ -276,14 +285,24 @@ function updateEconomyUI() {
 }
 
 // Режими, які по черзі стають «завданням дня» (бліц та екзамен — ні)
-const DAILY_TASK_MODES = ['addition', 'multiplication', 'subtraction', 'logic', 'division', 'plusminus', 'tens', 'add2', 'sub2'];
+const DAILY_TASK_MODES = ['addition', 'multiplication', 'subtraction', 'logic', 'division', 'plusminus', 'tens', 'add2', 'sub2', 'words'];
 
 // Чи зараховується цей рівень у завдання дня. «Через десяток» — лише «Сам» і «Великі числа»:
 // «Друзі числа 10» надто легкі, а «Крок за кроком» — це підказка, а не самостійний рахунок.
 function isDailyTaskSession() {
     if (state.mode !== dailyTaskMode()) return false;
     if (state.mode === 'tens') return state.tensLevel === 'self' || state.tensLevel === 'big';
+    // Ділення «На 9» — це 8 прикладів по 1–2 секунди, тож потрібна вся таблиця або більший мікс
+    if (state.mode === 'division') return activeFactors().length >= CONFIG.dailyDivisionMin;
     return true;
+}
+
+// Уточнення до завдання дня: який саме рівень режиму зараховується
+function dailyTaskNote() {
+    const m = dailyTaskMode();
+    if (m === 'tens') return ' («Сам» або «Великі числа»)';
+    if (m === 'division') return ` («Вся таблиця» або «Свій мікс» від ${CONFIG.dailyDivisionMin} чисел)`;
+    return '';
 }
 
 // Який режим потрібен для поточного завдання дня. Порядок стабільний упродовж дня,
@@ -306,7 +325,7 @@ function updateDailyUI() {
     if (dailyTitle) dailyTitle.textContent = `🎯 Завдання дня №${done + 1}`;
     if (dailyDesc) {
         const meta = MODE_META[dailyTaskMode()] || {};
-        const extra = dailyTaskMode() === 'tens' ? ' («Сам» або «Великі числа»)' : '';
+        const extra = dailyTaskNote();
         dailyDesc.innerHTML = `Пройди рівень <b>${meta.icon || ''} ${meta.label || ''}</b>${extra} без помилок!`;
     }
     if (dailyStreak) dailyStreak.textContent = state.daily.streak;
@@ -375,7 +394,7 @@ function saveSession(mode, difficultyLabel, correct, total, extra) {
     const history = getHistory();
     const now = new Date();
     const record = {
-        date: now.toISOString().split('T')[0], // "2026-03-28"
+        date: now.toLocaleDateString('en-CA'), // "2026-03-28" — місцева дата, як і в daily.date
         mode: mode,
         difficulty: difficultyLabel,
         correct: correct,
@@ -390,6 +409,7 @@ function saveSession(mode, difficultyLabel, correct, total, extra) {
         history.splice(0, history.length - CONFIG.historyCap);
     }
     state.history = history;
+    pruneStats();
     saveGame(true);
 }
 
@@ -523,7 +543,14 @@ function showScreen(screenId) {
     screen.style.animation = '';
 }
 
+// Відкладені кроки гри (наступний приклад, показ відповіді). Скасовуються при виході в меню,
+// продовженні й старті рівня — інакше таймер старого прикладу спрацьовував уже в новому.
+let gameTimers = [];
+function gameTimeout(fn, ms) { gameTimers.push(setTimeout(fn, ms)); }
+function clearGameTimers() { gameTimers.forEach(clearTimeout); gameTimers = []; }
+
 function goToMenu() {
+    clearGameTimers();
     // Бліц не відновлюється: вийшла до кінця хвилини — накопичені монети не зараховуються.
     // Інші режими зберігають монети в знімку сесії й чекають «Продовжити».
     if (state.mode === 'blitz' && blitzTimer && (state.sessionCoins || 0) > 0) {
@@ -546,6 +573,8 @@ function goToMenu() {
     document.getElementById('crossing-container').style.display = 'none';
     document.getElementById('problem-container').style.display = '';
     updateResumeBanner();
+    if (state.userId) checkDailyReset(); // застосунок могли не закривати з учора
+    updateFixCard();
     const sw = document.getElementById('btn-switch-subject');
     if (sw) sw.style.display = SUBJECTS.length > 1 ? '' : 'none';
     showScreen('screen-menu');
@@ -554,21 +583,26 @@ function goToMenu() {
 // ===== SESSION PERSISTENCE (no restart loophole) =====
 // A started 20-question game or exam is saved after every question and must be
 // finished — pressing "back" no longer restarts it; the child resumes where they left off.
-function isResumableMode() {
-    return ['addition', 'subtraction', 'multiplication', 'division', 'logic', 'plusminus', 'tens', 'add2', 'sub2'].includes(state.mode);
-}
+const RESUMABLE_MODES = ['addition', 'subtraction', 'multiplication', 'division', 'logic', 'plusminus', 'tens', 'add2', 'sub2', 'fix', 'words'];
+function isResumableMode() { return isResumableModeName(state.mode); }
 
 // Modes that get a per-question results table at the end (example / right-wrong / seconds)
 function hasResultsTable(mode) {
-    return ['addition', 'subtraction', 'plusminus', 'tens', 'add2', 'sub2'].includes(mode);
+    return ['addition', 'subtraction', 'plusminus', 'tens', 'add2', 'sub2', 'fix', 'words'].includes(mode);
 }
 
-function persistSession() {
+// Знімок рівня. answered=false — питання показано: зберігаємо сам приклад, щоб вихід і
+// «Продовжити» не міняли його на легший. answered=true — відповідь уже дано (правильну чи ні):
+// знімок стоїть на НАСТУПНОМУ питанні, тож помилку виходом у меню не стерти.
+function persistSession(answered) {
     if (!isResumableMode()) return; // blitz etc. are not saved
     // Firestore rejects `undefined`, so coerce every optional field to null
     state.session = {
         mode: state.mode,
-        round: state.round,
+        round: state.round + (answered ? 1 : 0),
+        problem: answered || !state.currentProblem ? null : JSON.parse(JSON.stringify(state.currentProblem)),
+        queue: state.mode === 'fix' ? state.queue : null,
+        wordLevel: state.wordLevel || null,
         score: state.score,
         sessionCorrect: state.sessionCorrect,
         totalRounds: state.totalRounds,
@@ -597,14 +631,14 @@ function updateResumeBanner() {
     if (s && isResumableModeName(s.mode)) {
         banner.style.display = 'flex';
         const label = MODE_META[s.mode] ? MODE_META[s.mode].label : s.mode;
-        document.getElementById('resume-sub').textContent = `${label} · питання ${s.round} з ${s.totalRounds}`;
+        document.getElementById('resume-sub').textContent = `${label} · питання ${Math.min(s.round, s.totalRounds)} з ${s.totalRounds}`;
     } else {
         banner.style.display = 'none';
     }
 }
 
 function isResumableModeName(mode) {
-    return ['addition', 'subtraction', 'multiplication', 'division', 'logic', 'plusminus', 'tens', 'add2', 'sub2'].includes(mode);
+    return RESUMABLE_MODES.includes(mode);
 }
 
 // Скидання незакінченої сесії — кнопка ✖ на банері «Продовжити» в меню.
@@ -637,6 +671,10 @@ function blockedBySession() {
 function resumeSession() {
     const s = state.session;
     if (!s) return;
+    clearGameTimers();
+    state.pendingProblem = s.problem || null;
+    state.queue = s.queue || [];
+    state.wordLevel = s.wordLevel || null;
     state.mode = s.mode;
     state.difficultyLabel = s.difficultyLabel;
     state.inputMode = 'numpad';
@@ -744,6 +782,14 @@ function showSubMenu(mode) {
                 { emoji: '🚀', label: 'Великі числа', desc: '27 + 5, 34 − 8 — до 100', level: 'big' },
             ]
         },
+        words: {
+            icon: '📚',
+            title: 'Задачі',
+            options: [
+                { emoji: '🍬', label: 'На 1 дію', desc: 'Прочитай і порахуй', level: 'w1' },
+                { emoji: '🎁', label: 'На 2 дії', desc: 'Подумай у два кроки', level: 'w2' },
+            ]
+        },
         logic: {
             icon: '🧩',
             title: 'Логіка',
@@ -795,6 +841,8 @@ function showSubMenu(mode) {
                 state.maxA = opt.maxA || 4;
             } else if (mode === 'logic') {
                 state.logicMode = opt.type;
+            } else if (mode === 'words') {
+                state.wordLevel = opt.level;
             } else if (mode === 'tens') {
                 state.tensLevel = opt.level;
                 state.maxNum = 20;
@@ -899,6 +947,7 @@ function startBlitzMode() {
 
 function endBlitzMode() {
     clearInterval(blitzTimer);
+    if (state.answered) state.round++; // на останній приклад уже відповіли — він теж рахується
     state.answered = true; // disable further inputs
     showCompletion();
 }
@@ -918,13 +967,35 @@ function factKeyFor(mode, a, b, opSymbol) {
     return null;
 }
 
+// Документ Firestore має ліміт індексів, а двозначних прикладів — тисячі. Понад statsCap прибираємо
+// найдавніші БЕЗ помилок (вони й так знову випадуть як «небачені»); помилки й решту не чіпаємо.
+function pruneStats() {
+    const keys = Object.keys(state.stats || {});
+    const extra = keys.length - CONFIG.statsCap;
+    if (extra <= 0) return;
+    keys.filter(k => /^[as]:/.test(k) && state.stats[k].seen === state.stats[k].correct)
+        .sort((x, y) => (state.stats[x].lastTs || 0) - (state.stats[y].lastTs || 0))
+        .slice(0, extra).forEach(k => { delete state.stats[k]; });
+}
+
 function recordStat(factKey, correct, timeMs) {
     if (!factKey) return;
     if (!state.stats) state.stats = {};
     const s = state.stats[factKey] || { seen: 0, correct: 0, timeMs: 0, lastResult: 0, lastTs: 0 };
+    const streakBefore = statStreak(s);
     s.seen++;
     if (correct) s.correct++;
+    // Для «Роботи над помилками». Поля є лише там, де потрібні, — документ не роздувається.
+    // Правильно в самій «Роботі над помилками» — виправлено одразу (список має танути на очах),
+    // в інших режимах потрібні дві правильні поспіль.
+    if (s.seen > s.correct) s.streak = !correct ? 0 : state.mode === 'fix' ? 2 : Math.min(streakBefore + 1, 9);
     s.timeMs += Math.max(0, Math.min(timeMs || 0, 60000)); // clamp outliers (afk etc.)
+    const limit = slowLimitMs(factKey);
+    if (limit) {
+        const slowNow = timeMs > limit;
+        if (slowNow || s.timeMs / s.seen > limit) s.slow = slowNow ? 1 : 0;
+        else delete s.slow;
+    }
     s.lastResult = correct ? 1 : 0;
     s.lastTs = Date.now();
     state.stats[factKey] = s;
@@ -1075,6 +1146,14 @@ function generateProblem() {
         opSymbol = op === 'addition' ? '+' : '−';
         state.lastFactKey = pick.factKey;
         return { a, b, answer, opSymbol, factKey: pick.factKey };
+    }
+
+    if (state.mode === 'fix') return state.queue[state.round - 1] || state.queue[0];
+
+    if (state.mode === 'words') {
+        const cat = pickWeightedFact(wordCategories(state.wordLevel));
+        state.lastFactKey = cat.factKey;
+        return makeWordProblem(cat);
     }
 
     if (state.mode === 'tens') {
@@ -1257,8 +1336,12 @@ function shuffleArray(arr) {
 // ===== GAME FLOW =====
 function startGame() {
     state.sessionCoins = 0;
-    state.totalRounds = (state.mode === 'tens' && state.tensLevel === 'steps')
-        ? CONFIG.tensStepsRounds : CONFIG.totalRounds; // reset (exam may have set it to 100)
+    clearGameTimers();
+    state.pendingProblem = null;
+    state.totalRounds = CONFIG.totalRounds; // reset (exam may have set it to 100)
+    if (state.mode === 'tens' && state.tensLevel === 'steps') state.totalRounds = CONFIG.tensStepsRounds;
+    if (state.mode === 'words') state.totalRounds = CONFIG.wordRounds;
+    if (state.mode === 'fix') state.totalRounds = state.queue.length;
     state.score = 0;
     state.round = 0;
     state.sessionCorrect = 0;
@@ -1409,7 +1492,265 @@ function showGrade2Hint(p) {
     document.getElementById('hint').classList.add('show');
 }
 
+// ===== 🩹 РОБОТА НАД ПОМИЛКАМИ =====
+// Рівень збирається з власної статистики дитини: спершу приклади з помилками, потім повільні.
+// Помилка виправлена, коли приклад розв'язано тут — або двічі поспіль в інших режимах
+// (stats[].streak ≥ 2); повільний приклад — щойно його розв'язано швидше за поріг. Виправлене зі списку зникає.
+
+// Скільки мілісекунд на приклад — уже «довго». null: лише за помилками (логіка, задачі, пари)
+function slowLimitMs(key) {
+    const m = /^([asmd]):(\d+)[-+x:](\d+)$/.exec(key);
+    if (!m) return null;
+    if (m[1] === 'm' || m[1] === 'd') return 6000;
+    const a = +m[2], b = +m[3];
+    if (a < 20 && b < 10) return 8000;
+    return crossesTen(a, b, m[1] === 'a' ? '+' : '−') ? 40000 : 20000;
+}
+
+function crossesTen(a, b, op) {
+    return op === '+' ? (a % 10) + (b % 10) > 10 : (a % 10) < (b % 10);
+}
+
+function statStreak(s) { return s.streak !== undefined ? s.streak : (s.lastResult ? 1 : 0); }
+
+function statIsSlow(key, s) {
+    const limit = slowLimitMs(key);
+    if (!limit || !s.seen) return false;
+    return s.slow !== undefined ? s.slow === 1 : s.timeMs / s.seen > limit;
+}
+
+// Приклад за ключем статистики (null — ключ застарілий або такого прикладу вже не буває)
+function problemFromKey(key) {
+    const m = /^([asmd]):(\d+)[-+x:](\d+)$/.exec(key);
+    if (m) {
+        const a = +m[2], b = +m[3];
+        if (m[1] === 'm') return { a, b, answer: a * b, opSymbol: '×', factKey: key };
+        if (m[1] === 'd') return b && a % b === 0 ? { a, b, answer: a / b, opSymbol: '÷', factKey: key } : null;
+        if (a % 10 === 0 || b % 10 === 0) return null;
+        return m[1] === 'a' ? { a, b, answer: a + b, opSymbol: '+', factKey: key }
+                            : { a, b, answer: a - b, opSymbol: '−', factKey: key };
+    }
+    const bond = /^k:(\d+)=(\d+)$/.exec(key);
+    if (bond) return { ...tensBondsPool(+bond[1] === 10 ? 'ten' : 'split').find(f => f.factKey === key) };
+    if (/^l[es]:/.test(key)) {
+        const cat = logicCategories(key[1] === 'e' ? 'equation' : 'sequence').find(c => c.factKey === key);
+        if (!cat) return null;
+        const q = cat.gen();
+        return { a: q.text, b: '', answer: q.answer, opSymbol: '', logic: true, factKey: key,
+                 label: q.text.includes('?') ? q.text.replace('?', q.answer) : `${q.text} ${q.answer}` };
+    }
+    if (/^w[12]:/.test(key)) {
+        const cat = wordCategories(key.slice(0, 2)).find(c => c.factKey === key);
+        return cat ? makeWordProblem(cat) : null;
+    }
+    return null;
+}
+
+function fixCandidates() {
+    const errors = [], slow = [];
+    Object.entries(state.stats || {}).forEach(([key, s]) => {
+        const wrong = s.seen > s.correct && statStreak(s) < 2;
+        if (!wrong && !statIsSlow(key, s)) return;
+        const p = problemFromKey(key);
+        if (!p || p.answer === undefined) return;
+        (wrong ? errors : slow).push({ key, streak: statStreak(s), ts: s.lastTs || 0, avg: s.timeMs / s.seen });
+    });
+    errors.sort((x, y) => x.streak - y.streak || y.ts - x.ts);
+    slow.sort((x, y) => y.avg - x.avg);
+    return { errors: errors.map(e => e.key), slow: slow.map(e => e.key) };
+}
+
+function buildFixQueue() {
+    const { errors, slow } = fixCandidates();
+    const first = errors.concat(slow).slice(0, CONFIG.fixRounds);
+    // Мало прикладів — повторюємо їх удруге, щоб закріпити
+    const second = first.slice(0, CONFIG.fixRounds - first.length);
+    return shuffleArray(first.slice()).concat(second).map(problemFromKey);
+}
+
+function startFix() {
+    if (blockedBySession()) return;
+    const queue = buildFixQueue();
+    if (!queue.length) {
+        showNotification('Помилок немає! 🎉', 'Усе виправлено. Пограй в інший режим — нові помилки з\'являться тут.', '🩹');
+        return;
+    }
+    state.mode = 'fix';
+    state.crossingTens = false;
+    state.tensLevel = null;
+    state.factors = null;
+    state.queue = queue;
+    state.difficultyLabel = 'Робота над помилками';
+    startGame();
+}
+
+function updateFixCard() {
+    const el = document.getElementById('fix-desc');
+    if (!el) return;
+    const { errors, slow } = fixCandidates();
+    el.textContent = errors.length ? `Залишилось виправити: ${errors.length}`
+        : slow.length ? 'Помилок немає! Потренуй повільні приклади 🐢' : 'Усе виправлено! 🎉';
+}
+
+// Пояснення після помилки — за видом прикладу, а не за режимом
+function showFixHint(p) {
+    if (p.word) { showWordHint(p); return; }
+    if (p.opSymbol === '=') { showTensHint(p); return; }
+    let text;
+    if (p.logic) {
+        text = `💡 Правильно: ${p.label}`;
+    } else if (p.opSymbol === '×') {
+        text = `💡 ${p.a} × ${p.b} = ${p.answer}\n${p.a} × ${p.b - 1} = ${p.a * (p.b - 1)}, і ще ${p.a} → ${p.answer}`;
+    } else if (p.opSymbol === '÷') {
+        text = `💡 ${p.a} ÷ ${p.b} = ${p.answer}\nбо ${p.b} × ${p.answer} = ${p.a}`;
+    } else if (crossesTen(p.a, p.b, p.opSymbol)) {
+        if (p.a < 20 && p.b < 10) showTensHint(p); else showGrade2Hint(p);
+        return;
+    } else {
+        text = columnHint(p.a, p.b, p.opSymbol, p.answer);
+    }
+    document.getElementById('hint-text').textContent = text;
+    document.getElementById('hint').classList.add('show');
+}
+
+// ===== 📚 ЗАДАЧІ (текстові, на 1 і 2 дії) =====
+// Адаптивність — за ТИПОМ задачі (ключі w1:… / w2:…), числа щоразу нові. У + і − беремо числа
+// з buildGrade2Pool(): перехід через десяток, друге число 3–19 — там дитині зараз найважче.
+// Кількості не закінчуються на 1 (крім 11) — щоб узгодження («22 цукерки», «25 цукерок»)
+// завжди було правильним, а дієслова не залежали від роду числівника.
+const WORD_PEOPLE = ['Софійки', 'Марка', 'Златки', 'Назара', 'Катрусі', 'Данилка', 'Лізи', 'Тараса']; // «у кого»
+const WORD_ITEMS = [                       // [22 …, 25 …]
+    ['цукерки', 'цукерок'], ['наклейки', 'наклейок'], ['мандарини', 'мандаринів'], ['горіхи', 'горіхів'],
+    ['кубики', 'кубиків'], ['олівці', 'олівців'], ['марки', 'марок'], ['намистинки', 'намистинок'],
+];
+
+function uaCount(n, few, many) {
+    const d = n % 10, dd = n % 100;
+    return `${n} ${d >= 2 && d <= 4 && !(dd >= 12 && dd <= 14) ? few : many}`;
+}
+function wordNumOk(n) { return n > 1 && (n % 10 !== 1 || n % 100 === 11); }
+
+function wordNums(mode) {
+    return pickWeightedFact(buildGrade2Pool(mode).filter(f => wordNumOk(f.a) && wordNumOk(f.b) && f.answer > 1));
+}
+// Множники 3..9, добуток — «зручна» кількість
+function wordTimes(maxProduct) {
+    let x, y;
+    do { x = randomInt(3, 9); y = randomInt(3, 9); } while (!wordNumOk(x * y) || x * y > (maxProduct || 81));
+    return { x, y, prod: x * y };
+}
+
+// Кожен тип: make() → { text, steps: ['25 + 17 = 42', …], answer, tip }
+function wordCategories(level) {
+    const who = () => shuffleArray(WORD_PEOPLE.slice());
+    const item = () => WORD_ITEMS[randomInt(0, WORD_ITEMS.length - 1)];
+    const one = [
+        ['more', () => {
+            const { a, b, answer } = wordNums('add2'), [p] = who(), [few, many] = item();
+            return { text: `У ${p} було ${uaCount(a, few, many)}. Подарували ще ${b}. Скільки ${many} стало?`,
+                steps: [`${a} + ${b} = ${answer}`], answer, tip: 'Стало більше — додаємо' };
+        }],
+        ['left', () => {
+            const { a, b, answer } = wordNums('sub2'), [p] = who(), [few, many] = item();
+            return { text: `У ${p} було ${uaCount(a, few, many)}. Друзям віддали ${b}. Скільки ${many} лишилося?`,
+                steps: [`${a} − ${b} = ${answer}`], answer, tip: 'Лишилося менше — віднімаємо' };
+        }],
+        ['bigger', () => {
+            const { a, b, answer } = wordNums('add2'), [p, q] = who(), [few, many] = item();
+            return { text: `У ${p} ${uaCount(a, few, many)}, а в ${q} на ${b} більше. Скільки ${many} у ${q}?`,
+                steps: [`${a} + ${b} = ${answer}`], answer, tip: `«На ${b} більше» — додаємо ${b}` };
+        }],
+        ['smaller', () => {
+            const { a, b, answer } = wordNums('sub2'), [p, q] = who(), [few, many] = item();
+            return { text: `У ${p} ${uaCount(a, few, many)}, а в ${q} на ${b} менше. Скільки ${many} у ${q}?`,
+                steps: [`${a} − ${b} = ${answer}`], answer, tip: `«На ${b} менше» — віднімаємо ${b}` };
+        }],
+        ['diff', () => {
+            const { a, b, answer } = wordNums('sub2'), [p, q] = who(), [few, many] = item();
+            return { text: `У ${p} ${uaCount(a, few, many)}, а в ${q} — ${b}. На скільки більше ${many} у ${p}?`,
+                steps: [`${a} − ${b} = ${answer}`], answer, tip: '«На скільки більше?» — від більшого віднімаємо менше' };
+        }],
+        ['before', () => {
+            const { a, b, answer } = wordNums('add2'), [few, many] = item();
+            return { text: `З коробки взяли ${uaCount(b, few, many)}, і там лишилося ${a}. Скільки ${many} було в коробці спочатку?`,
+                steps: [`${a} + ${b} = ${answer}`], answer, tip: 'Повертаємо назад те, що взяли, — додаємо' };
+        }],
+        ['times', () => {
+            const { x, y, prod } = wordTimes(), [few, many] = item();
+            return { text: `Є ${uaCount(x, 'коробки', 'коробок')}. У кожній по ${uaCount(y, few, many)}. Скільки всього ${many}?`,
+                steps: [`${y} × ${x} = ${prod}`], answer: prod, tip: `По ${y} взяли ${x} ${x < 5 ? 'рази' : 'разів'} — множимо` };
+        }],
+        ['share', () => {
+            const { x, y, prod } = wordTimes(), [few, many] = item();
+            return { text: `${uaCount(prod, few, many)} розклали порівну в ${uaCount(x, 'пакети', 'пакетів')}. Скільки ${many} в одному пакеті?`,
+                steps: [`${prod} ÷ ${x} = ${y}`], answer: y, tip: 'Ділимо порівну' };
+        }],
+        ['packs', () => {
+            const { x, y, prod } = wordTimes(), [few, many] = item();
+            return { text: `${uaCount(prod, few, many)} розкладають у пакети, по ${y} у кожен. Скільки пакетів потрібно?`,
+                steps: [`${prod} ÷ ${y} = ${x}`], answer: x, tip: `Дізнаємося, скільки разів по ${y} є у ${prod}` };
+        }],
+    ];
+    const two = [
+        ['moreleft', () => {
+            const { a, b, answer: s } = wordNums('add2'), [p] = who(), [few, many] = item();
+            let c; do { c = randomInt(3, 19); } while (!wordNumOk(c));
+            return { text: `У ${p} було ${uaCount(a, few, many)}. Подарували ще ${b}, а потім ${c} віддали друзям. Скільки ${many} лишилося?`,
+                steps: [`${a} + ${b} = ${s}`, `${s} − ${c} = ${s - c}`], answer: s - c, tip: 'Спочатку додаємо, потім віднімаємо' };
+        }],
+        ['bothmore', () => {
+            let a, b; do { a = randomInt(12, 40); b = randomInt(3, 19); } while (!wordNumOk(a) || !wordNumOk(b));
+            return { text: `На першій полиці ${uaCount(a, 'книжки', 'книжок')}, а на другій — на ${b} більше. Скільки книжок на двох полицях разом?`,
+                steps: [`${a} + ${b} = ${a + b}`, `${a} + ${a + b} = ${2 * a + b}`], answer: 2 * a + b, tip: 'Спочатку — скільки на другій полиці, потім разом' };
+        }],
+        ['bothless', () => {
+            let a, b; do { a = randomInt(22, 50); b = randomInt(3, 19); } while (!wordNumOk(a) || !wordNumOk(b));
+            return { text: `На першій полиці ${uaCount(a, 'книжки', 'книжок')}, а на другій — на ${b} менше. Скільки книжок на двох полицях разом?`,
+                steps: [`${a} − ${b} = ${a - b}`, `${a} + ${a - b} = ${2 * a - b}`], answer: 2 * a - b, tip: 'Спочатку — скільки на другій полиці, потім разом' };
+        }],
+        ['timesleft', () => {
+            const [few, many] = item();
+            let t, z; do { t = wordTimes(); z = randomInt(3, 19); } while (!wordNumOk(z) || t.prod - z < 2);
+            return { text: `Купили ${uaCount(t.x, 'коробки', 'коробок')} по ${uaCount(t.y, few, many)}. Дітям роздали ${z}. Скільки ${many} лишилося?`,
+                steps: [`${t.y} × ${t.x} = ${t.prod}`, `${t.prod} − ${z} = ${t.prod - z}`], answer: t.prod - z, tip: 'Спочатку — скільки купили, потім віднімаємо' };
+        }],
+        ['timesmore', () => {
+            const t = wordTimes(), [few, many] = item();
+            let z; do { z = randomInt(3, 19); } while (!wordNumOk(z));
+            return { text: `Є ${uaCount(t.x, 'пакети', 'пакетів')} по ${uaCount(t.y, few, many)}, і ще ${z} окремо. Скільки всього ${many}?`,
+                steps: [`${t.y} × ${t.x} = ${t.prod}`, `${t.prod} + ${z} = ${t.prod + z}`], answer: t.prod + z, tip: 'Спочатку — скільки в пакетах, потім додаємо' };
+        }],
+        ['shop', () => {
+            const total = randomInt(5, 10) * 10;
+            let x, y; do { x = randomInt(12, 29); y = randomInt(6, 19); } while (!wordNumOk(x) || !wordNumOk(y));
+            return { text: `У гаманці ${total} гривень. Купили книжку за ${uaCount(x, 'гривні', 'гривень')} і ручку за ${uaCount(y, 'гривні', 'гривень')}. Скільки гривень лишилося?`,
+                steps: [`${x} + ${y} = ${x + y}`, `${total} − ${x + y} = ${total - x - y}`], answer: total - x - y, tip: 'Спочатку — скільки коштує все разом' };
+        }],
+    ];
+    return (level === 'w2' ? two : one).map(([id, make]) => ({ factKey: `${level === 'w2' ? 'w2' : 'w1'}:${id}`, make }));
+}
+
+function makeWordProblem(cat) {
+    const q = cat.make();
+    return { a: '', b: '', opSymbol: '', word: q.text, steps: q.steps, tip: q.tip, answer: q.answer,
+             label: q.steps.join(', '), factKey: cat.factKey };
+}
+
+function showWordHint(p) {
+    const steps = p.steps.length > 1 ? p.steps.map((s, i) => `${i + 1}) ${s}`) : p.steps;
+    document.getElementById('hint-text').textContent = [`💡 ${p.tip}`].concat(steps).join('\n');
+    document.getElementById('hint').classList.add('show');
+}
+
+// Приклад зі знімка (після «Продовжити») — показуємо один раз
+function takePendingProblem() {
+    const p = state.pendingProblem;
+    state.pendingProblem = null;
+    return p;
+}
+
 function nextProblem() {
+    clearGameTimers();
     updateEconomyUI(); // фішка «+N за рівень» — і після «Продовжити», і на старті нового рівня
     state.round++;
     state.answered = false;
@@ -1419,8 +1760,6 @@ function nextProblem() {
         showCompletion();
         return;
     }
-
-    persistSession(); // save progress at the start of each question (resumable modes only)
 
     document.getElementById('progress-current').textContent = state.round;
     document.getElementById('progress-bar').style.width = `${((state.round - 1) / state.totalRounds) * 100}%`;
@@ -1442,6 +1781,7 @@ function nextProblem() {
         document.getElementById('numpad-container').style.display = 'none';
         document.getElementById('crossing-container').style.display = 'flex';
         startCrossingProblem();
+        persistSession();
         state.problemStartTime = Date.now();
         return;
     }
@@ -1450,8 +1790,16 @@ function nextProblem() {
     problemContainer.style.display = '';
     document.getElementById('crossing-container').style.display = 'none';
 
-    state.currentProblem = generateProblem();
+    state.currentProblem = takePendingProblem() || generateProblem();
+    persistSession(); // save progress at the start of each question (resumable modes only)
     const { a, b, answer, opSymbol } = state.currentProblem;
+
+    // Текстова задача: замість прикладу — умова, відповідь набирається на клавіатурі
+    const word = state.currentProblem.word;
+    const wordEl = document.getElementById('word-text');
+    wordEl.style.display = word ? '' : 'none';
+    wordEl.innerHTML = word ? word.replace(/\d+/g, '<b>$&</b>') : '';
+    document.getElementById('problem-text').style.display = word ? 'none' : '';
 
     document.getElementById('num-a').textContent = a;
     document.getElementById('op').textContent = opSymbol;
@@ -1462,7 +1810,7 @@ function nextProblem() {
     const answerDisplay = document.getElementById('answer-display');
 
     answerDisplay.style.display = '';
-    if (state.mode === 'logic') {
+    if (state.mode === 'logic' || state.currentProblem.logic) {
         if (eqSign) eqSign.style.display = 'none';
         if (numA) numA.style.marginRight = '15px';
     } else {
@@ -1730,7 +2078,7 @@ function generateCrossingProblem() {
 }
 
 function startCrossingProblem() {
-    const problem = generateCrossingProblem();
+    const problem = takePendingProblem() || generateCrossingProblem();
     state.crossingData = problem;
     state.crossingStep = 1;
     state.crossingMiss = false;
@@ -1801,17 +2149,26 @@ function crossingSubmit() {
         createStarBurst();
     } else {
         // Помилка в кроці: показуємо правильне число й ідемо далі — приклад уже не «чистий»
-        if (!state.crossingMiss) state.crossingMissStep = state.crossingStep;
-        state.crossingMiss = true;
+        // Записуємо помилку одразу, щоб її не можна було стерти виходом у меню
+        if (!state.crossingMiss) {
+            state.crossingMiss = true;
+            const ms = Date.now() - state.problemStartTime;
+            recordStat(p.factKey, false, ms);
+            state.sessionLog.push({ label: `${p.a} ${p.opSymbol} ${p.b} = ${p.answer}`, answer: p.answer, user: p.answer,
+                note: `помилка в кроці ${state.crossingStep}`, correct: false, timeMs: ms });
+            state.combo = 0;
+            persistSession(true);
+            saveGame(true);
+        }
         inputDisplay.className = 'crossing-input-display wrong-flash';
         inputDisplay.textContent = '✗ ' + userAnswer;
         const eqEl = document.getElementById('crossing-equation');
         eqEl.classList.add('shake');
         setTimeout(() => eqEl.classList.remove('shake'), 500);
-        setTimeout(() => { inputDisplay.textContent = 'Правильно: ' + currentAns; }, 600);
+        gameTimeout(() => { inputDisplay.textContent = 'Правильно: ' + currentAns; }, 600);
     }
 
-    setTimeout(() => {
+    gameTimeout(() => {
         if (state.crossingStep >= 3) { finishCrossingProblem(); return; }
         state.crossingStep++;
         state.crossingInputValue = '';
@@ -1833,10 +2190,10 @@ function finishCrossingProblem() {
     renderCrossingSteps();
 
     const timeTaken = Date.now() - state.problemStartTime;
-    recordStat(p.factKey, ok, timeTaken);
-    if (hasResultsTable(state.mode)) {
+    if (ok) { // помилку вже записано в crossingSubmit()
+        recordStat(p.factKey, true, timeTaken);
         state.sessionLog.push({ label: `${p.a} ${p.opSymbol} ${p.b} = ${p.answer}`, answer: p.answer,
-            user: p.answer, note: ok ? null : `помилка в кроці ${state.crossingMissStep}`, correct: ok, timeMs: timeTaken });
+            user: p.answer, note: null, correct: true, timeMs: timeTaken });
     }
 
     const feedback = document.getElementById('feedback');
@@ -1855,7 +2212,8 @@ function finishCrossingProblem() {
         feedback.textContent = ['😅', '🤔', '💪'][Math.floor(Math.random() * 3)];
     }
     feedback.className = 'feedback show';
-    setTimeout(nextProblem, ok ? CONFIG.pace.crossingDone : CONFIG.pace.wrong);
+    persistSession(true);
+    gameTimeout(nextProblem, ok ? CONFIG.pace.crossingDone : CONFIG.pace.wrong);
 }
 
 // ===== 📖 УРОК «ЧЕРЕЗ ДЕСЯТОК» =====
@@ -2115,7 +2473,7 @@ function handleExamResult(correct, userAnswer, timeMs) {
     const numpadDisplay = document.getElementById('numpad-display');
     if (numpadDisplay) numpadDisplay.textContent = '…';
     enableNumpad(false);
-    setTimeout(nextProblem, 250);
+    gameTimeout(nextProblem, 250);
 }
 
 function handleResult(correct, userAnswer, btnElement) {
@@ -2167,13 +2525,15 @@ function handleResult(correct, userAnswer, btnElement) {
         }
 
         disableChoices();
-        setTimeout(nextProblem, state.mode === 'blitz' ? CONFIG.pace.blitzCorrect : CONFIG.pace.correct);
+        persistSession(true);
+        gameTimeout(nextProblem, state.mode === 'blitz' ? CONFIG.pace.blitzCorrect : CONFIG.pace.correct);
 
     } else {
         // Economy
         state.combo = 0;
         updateEconomyUI();
-        saveGame();
+        persistSession(true);
+        saveGame(true);
 
         answerDisplay.textContent = userAnswer;
         answerDisplay.className = 'problem-answer wrong';
@@ -2196,6 +2556,9 @@ function handleResult(correct, userAnswer, btnElement) {
         if (state.mode === 'tens') {
             showTensHint(state.currentProblem);
             hintPaused = true;
+        } else if (state.mode === 'fix' || state.mode === 'words') {
+            showFixHint(state.currentProblem);
+            hintPaused = true;
         } else if (state.mode === 'add2' || state.mode === 'sub2') {
             showGrade2Hint(state.currentProblem);
             hintPaused = true;
@@ -2211,7 +2574,7 @@ function handleResult(correct, userAnswer, btnElement) {
             }
         }
 
-        setTimeout(() => {
+        gameTimeout(() => {
             answerDisplay.textContent = state.currentProblem.answer;
             answerDisplay.className = 'problem-answer correct';
 
@@ -2223,7 +2586,7 @@ function handleResult(correct, userAnswer, btnElement) {
         disableChoices();
         // With a hint up we wait for dismissHint(); otherwise advance on a timer
         if (!hintPaused) {
-            setTimeout(nextProblem, state.mode === 'blitz' ? CONFIG.pace.blitzWrong : CONFIG.pace.wrong);
+            gameTimeout(nextProblem, state.mode === 'blitz' ? CONFIG.pace.blitzWrong : CONFIG.pace.wrong);
         }
     }
 }
@@ -2245,6 +2608,7 @@ function disableChoices() {
 
 // ===== COMPLETION SCREEN =====
 function showCompletion() {
+    clearGameTimers();
     state.session = null; // session finished — clear the resumable snapshot
     const correct = state.sessionCorrect;
     const total = state.mode === 'blitz' ? state.round - 1 : state.totalRounds;
@@ -2390,7 +2754,7 @@ function showCompletion() {
             // Ідеально, але не той режим — підкажемо, де чекає медаль
             const meta = MODE_META[dailyTaskMode()] || {};
             setTimeout(() => showNotification('Ідеально! 🌟',
-                `А завдання дня — ${meta.icon || ''} ${meta.label || ''}. Пройди його без помилок і отримай медаль 🏅`,
+                `А завдання дня — ${meta.icon || ''} ${meta.label || ''}${dailyTaskNote()}. Пройди його без помилок і отримай медаль 🏅`,
                 '🎯'), 800);
         }
         // Великий салют на весь екран + конфеті — за будь-який ідеальний рівень
@@ -2406,6 +2770,7 @@ function showCompletion() {
 
 function playAgain() {
     if (state.mode === 'exam') startExam();
+    else if (state.mode === 'fix') startFix(); // список збираємо заново: виправлене вже зникло
     else startGame();
 }
 
@@ -2469,7 +2834,7 @@ function renderCalendar() {
 
     const daysInMonth = new Date(year, month + 1, 0).getDate();
     const datesWithHistory = getDatesWithHistory();
-    const today = new Date().toISOString().split('T')[0];
+    const today = new Date().toLocaleDateString('en-CA');
 
     // Empty cells before start
     for (let i = 0; i < startOffset; i++) {
@@ -3121,7 +3486,18 @@ if (!CanvasRenderingContext2D.prototype.roundRect) {
 // Flush any pending debounced save when the tab is hidden or closed
 window.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden' && saveTimer && state.userId) saveGame(true);
+    if (document.visibilityState === 'visible') refreshForNewDay();
 });
+
+// Застосунок відкрили знову, а він висів у пам'яті з учора. Якщо зараз меню — перезавантажуємо
+// сторінку: прийдуть нові завдання, свіжі дані й свіжа версія коду. Посеред рівня не чіпаємо:
+// день зміниться після повернення в меню (goToMenu).
+function refreshForNewDay() {
+    if (!state.userId || state.daily.date === new Date().toLocaleDateString('en-CA')) return;
+    if (!['screen-menu', 'screen-submenu', 'screen-subject'].includes(document.body.dataset.screen)) return;
+    if (navigator.onLine && !saveTimer) location.reload();
+    else checkDailyReset();
+}
 window.addEventListener('beforeunload', () => {
     if (saveTimer && state.userId) saveGame(true);
 });
