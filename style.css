@@ -2340,19 +2340,75 @@ body[data-screen="screen-game"] .global-stats-header {
 }
 
 /* =====================================================================
-   🎃 ТЕМА «ХЕЛОВІН» — нічне синє небо, місяць, кажани й гарбузи.
-   Уся тема зібрана тут: щоб повернути старий фон, досить прибрати цей блок
-   і повернути список прикрас у createFloatingDecorations().
+   🎄 ТЕМА «НОВИЙ РІК» — зимове нічне небо з північним сяйвом, місяць, сніг,
+   ялинки й подарунки. (До грудня 2026 тут була тема «Хелловін» — той самий
+   темний фон, тож кольори тексту на фоні й картки не змінювались.)
+   Уся тема зібрана тут: щоб змінити сезон, досить переписати цей блок
+   і список прикрас у createFloatingDecorations().
    ===================================================================== */
 :root {
-    --bg: #0E1A40;
+    --bg: #0A1838;
     --bg-gradient:
-        radial-gradient(circle at 86% 24%, #FFF6CF 0 22px, rgba(255, 238, 170, 0.22) 23px, rgba(255, 230, 150, 0.08) 60px, transparent 120px),
-        radial-gradient(ellipse at 50% 115%, rgba(255, 140, 50, 0.28) 0%, transparent 55%),
-        linear-gradient(170deg, #0A1433 0%, #13245A 45%, #1E1B4F 100%);
+        radial-gradient(circle at 86% 20%, #F4F8FF 0 20px, rgba(220, 235, 255, 0.24) 21px, rgba(200, 225, 255, 0.08) 58px, transparent 115px),
+        radial-gradient(ellipse 70% 30% at 18% 4%, rgba(90, 255, 190, 0.22), transparent 70%),
+        radial-gradient(ellipse 60% 26% at 70% 10%, rgba(140, 120, 255, 0.20), transparent 70%),
+        radial-gradient(ellipse at 50% 118%, rgba(210, 230, 255, 0.22) 0%, transparent 55%),
+        linear-gradient(172deg, #06122E 0%, #0E2A5C 50%, #133567 100%);
     --text-on-bg: #EEF2FF;          /* текст прямо на нічному фоні */
     --text-on-bg-light: #B7C4EC;    /* другорядний текст на фоні */
-    --halloween-orange: #FF9A3C;
+    --tangerine: #FF9A3C;           /* мандаринка — картка «Логіка» */
+}
+
+/* ❄️ Сніг: дві площини сніжинок різного розміру й швидкості, що безшовно падають
+   (плитка зсувається рівно на свою висоту). Під prefers-reduced-motion — стоїть. */
+.floating-decorations::before,
+.floating-decorations::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background-repeat: repeat;
+}
+
+.floating-decorations::before {
+    background-image:
+        radial-gradient(2px 2px at 20px 30px, #fff 50%, transparent 51%),
+        radial-gradient(2px 2px at 90px 120px, #fff 50%, transparent 51%),
+        radial-gradient(1.5px 1.5px at 150px 60px, #fff 50%, transparent 51%),
+        radial-gradient(2px 2px at 60px 170px, #fff 50%, transparent 51%),
+        radial-gradient(1.5px 1.5px at 180px 190px, #fff 50%, transparent 51%),
+        radial-gradient(2px 2px at 120px 10px, #fff 50%, transparent 51%);
+    background-size: 200px 200px;
+    opacity: 0.7;
+    animation: snowFall 14s linear infinite;
+}
+
+.floating-decorations::after {
+    background-image:
+        radial-gradient(3px 3px at 40px 80px, #fff 50%, transparent 51%),
+        radial-gradient(3.5px 3.5px at 210px 30px, #fff 50%, transparent 51%),
+        radial-gradient(3px 3px at 130px 220px, #fff 50%, transparent 51%),
+        radial-gradient(2.5px 2.5px at 260px 160px, #fff 50%, transparent 51%);
+    background-size: 300px 300px;
+    opacity: 0.55;
+    animation: snowFallBig 11s linear infinite;
+}
+
+@keyframes snowFall {
+    from { background-position: 0 0; }
+    to   { background-position: 0 200px; }
+}
+
+@keyframes snowFallBig {
+    from { background-position: 0 0; }
+    to   { background-position: 0 300px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .floating-decorations::before,
+    .floating-decorations::after {
+        animation: none;
+    }
 }
 
 body {
@@ -2361,14 +2417,14 @@ body {
     background-attachment: fixed;
 }
 
-/* Прикраси (кажани/гарбузи) на темному фоні помітніші, ніж пастельні */
+/* Прикраси (ялинки, подарунки, сніговики) на темному фоні помітніші, ніж пастельні */
 .floating-item {
     opacity: 0.42;
 }
 
-/* Назва — гарбузово-фіолетова */
+/* Назва — святкова: золото, червоний, ялинковий зелений */
 .app-title {
-    background: linear-gradient(135deg, #FFC46B, #FF7A3D 45%, #C49BFF);
+    background: linear-gradient(135deg, #FFE08A, #FF6B7A 48%, #6FE3A4);
     -webkit-background-clip: text;
     background-clip: text;
 }
@@ -2401,7 +2457,7 @@ body {
 
 /* Логіка й Бліц раніше не мали фону карточки — на темному їх не було б видно */
 .mode-logic {
-    background: linear-gradient(135deg, #FFE7CC, var(--halloween-orange));
+    background: linear-gradient(135deg, #FFE7CC, var(--tangerine));
     border-color: #FF8A1F;
     box-shadow: 0 4px 14px rgba(255, 138, 31, 0.45);
 }
