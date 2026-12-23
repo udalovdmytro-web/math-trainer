@@ -70,6 +70,7 @@ body {
 
 /* ===== CONFETTI CANVAS ===== */
 #confetti-canvas {
+    display: none; /* показуємо лише на час салюту / конфеті */
     position: fixed;
     top: 0;
     left: 0;
@@ -320,8 +321,6 @@ body {
     justify-content: center;
     background: rgba(255,255,255,0.5);
     border-radius: 16px;
-    -webkit-backdrop-filter: blur(5px);
-    backdrop-filter: blur(5px);
 }
 
 .mode-label {
@@ -400,8 +399,6 @@ body {
     font-weight: 700;
     color: var(--text-light);
     background: rgba(255,255,255,0.6);
-    -webkit-backdrop-filter: blur(10px);
-    backdrop-filter: blur(10px);
     cursor: pointer;
     transition: all 0.3s ease;
 }
@@ -1950,8 +1947,8 @@ body[data-screen="screen-game"] .global-stats-header {
 }
 
 @keyframes stepPulse {
-    0%, 100% { box-shadow: 0 0 10px rgba(132, 201, 245, 0.2); }
-    50% { box-shadow: 0 0 20px rgba(132, 201, 245, 0.5); }
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.65; }
 }
 
 .crossing-input-area {
@@ -2209,9 +2206,7 @@ body[data-screen="screen-game"] .global-stats-header {
 .mix-modal {
     position: fixed;
     inset: 0;
-    background: rgba(74, 74, 106, 0.45);
-    -webkit-backdrop-filter: blur(4px);
-    backdrop-filter: blur(4px);
+    background: rgba(40, 42, 74, 0.68);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -2359,8 +2354,12 @@ body[data-screen="screen-game"] .global-stats-header {
     --tangerine: #FF9A3C;           /* мандаринка — картка «Логіка» */
 }
 
+/* ⚡ ШВИДКОДІЯ: нескінченні анімації змінюють ЛИШЕ transform і opacity — їх рухає відеочип
+   без перемальовування. background-position, box-shadow, filter у нескінченній анімації
+   перемальовують екран 60 разів на секунду, і на телефоні починає гальмувати геть усе. */
+
 /* ❄️ Сніг: дві площини сніжинок різного розміру й швидкості, що безшовно падають
-   (плитка зсувається рівно на свою висоту). Під prefers-reduced-motion — стоїть. */
+   (шар вищий за екран на одну плитку і зсувається рівно на неї). Під prefers-reduced-motion — стоїть. */
 .floating-decorations::before,
 .floating-decorations::after {
     content: '';
@@ -2379,6 +2378,8 @@ body[data-screen="screen-game"] .global-stats-header {
         radial-gradient(1.5px 1.5px at 180px 190px, #fff 50%, transparent 51%),
         radial-gradient(2px 2px at 120px 10px, #fff 50%, transparent 51%);
     background-size: 200px 200px;
+    top: -200px;
+    will-change: transform;
     opacity: 0.7;
     animation: snowFall 14s linear infinite;
 }
@@ -2390,18 +2391,20 @@ body[data-screen="screen-game"] .global-stats-header {
         radial-gradient(3px 3px at 130px 220px, #fff 50%, transparent 51%),
         radial-gradient(2.5px 2.5px at 260px 160px, #fff 50%, transparent 51%);
     background-size: 300px 300px;
+    top: -300px;
+    will-change: transform;
     opacity: 0.55;
     animation: snowFallBig 11s linear infinite;
 }
 
 @keyframes snowFall {
-    from { background-position: 0 0; }
-    to   { background-position: 0 200px; }
+    from { transform: translate3d(0, 0, 0); }
+    to   { transform: translate3d(0, 200px, 0); }
 }
 
 @keyframes snowFallBig {
-    from { background-position: 0 0; }
-    to   { background-position: 0 300px; }
+    from { transform: translate3d(0, 0, 0); }
+    to   { transform: translate3d(0, 300px, 0); }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2466,15 +2469,27 @@ body[data-screen="screen-game"] .global-stats-header {
     height: 13px;
     border-radius: 50% 50% 50% 50% / 40% 40% 60% 60%;
     background: var(--c);
-    box-shadow: 0 0 6px 2px var(--c);
+    opacity: 0.35;
+}
+
+/* Увімкнені лампочки: дві групи — два шари, у яких змінюється лише прозорість */
+.garland-lights {
+    position: absolute;
+    inset: 0;
+    will-change: opacity;
     animation: garlandTwinkle 1.6s ease-in-out infinite;
 }
 
-.garland-bulb.g1::after { animation-delay: 0.8s; }
+.garland-lights.g1 { animation-delay: -0.8s; }
+.garland-lights .garland-bulb::before { display: none; }
+.garland-lights .garland-bulb::after {
+    opacity: 1;
+    box-shadow: 0 0 8px 3px var(--c);
+}
 
 @keyframes garlandTwinkle {
-    0%, 100% { opacity: 1; box-shadow: 0 0 8px 3px var(--c); }
-    50%      { opacity: 0.35; box-shadow: 0 0 1px 0 var(--c); }
+    0%, 100% { opacity: 1; }
+    50%      { opacity: 0; }
 }
 
 .screen {
@@ -2486,14 +2501,13 @@ body[data-screen="screen-game"] .global-stats-header {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .garland-bulb::after { animation: none; }
+    .garland-lights { animation: none; }
 }
 
-body {
-    background: var(--bg-gradient);
-    background-color: var(--bg);
-    background-attachment: fixed;
-}
+/* Небо лежить на окремому закріпленому шарі, а не на body з background-attachment: fixed —
+   той перемальовувався при кожному прокручуванні. */
+body { background: var(--bg); }
+.floating-decorations { background: var(--bg-gradient); }
 
 /* Прикраси (ялинки, подарунки, сніговики) на темному фоні помітніші, ніж пастельні */
 .floating-item {
@@ -2566,7 +2580,9 @@ body {
     background-clip: text;
     -webkit-text-fill-color: transparent;
     color: transparent;
-    animation: rainbowFlow 3s linear infinite;
+    /* зсув фону під текстом без перемальовування неможливий, тож робимо його 10 разів на секунду,
+       а не 60: крок ≈ 1–2 px, на око так само плавно */
+    animation: rainbowFlow 3s steps(30) infinite;
     /* трохи тіні, щоб жовта частина не губилась на білій картці */
     filter: drop-shadow(0 2px 0 rgba(74, 74, 106, 0.18));
 }

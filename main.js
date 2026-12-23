@@ -3032,13 +3032,13 @@ function showParentReport() {
 function createStarBurst() {
     const stars = ['⭐', '🌟', '✨', '💫', '🎀'];
     const container = document.body;
+    const problemRect = document.getElementById('problem-container').getBoundingClientRect();
 
     for (let i = 0; i < 6; i++) {
         const star = document.createElement('div');
         star.className = 'star-burst';
         star.textContent = stars[Math.floor(Math.random() * stars.length)];
 
-        const problemRect = document.getElementById('problem-container').getBoundingClientRect();
         star.style.left = `${problemRect.left + problemRect.width / 2}px`;
         star.style.top = `${problemRect.top + problemRect.height / 2}px`;
 
@@ -3087,13 +3087,31 @@ function launchConfetti() {
         });
     }
 
-    if (!confettiAnimating) {
-        confettiAnimating = true;
-        animateConfetti();
-    }
+    startFx();
 }
 
-function animateConfetti() {
+// Спільний цикл салюту й конфеті. Рух рахуємо за часом, а не за кадрами: якщо телефон не встигає,
+// салют іде з тією ж швидкістю (і не стає вдвічі швидшим на екранах 120 Гц).
+let fxLast = 0;
+let fxQuality = 1;      // частка іскор; зменшується, якщо кадри повільні
+let fxSlow = 0;         // скільки повільних кадрів поспіль
+
+function startFx() {
+    if (confettiAnimating) return;
+    confettiAnimating = true;
+    confettiCanvas.style.display = 'block';
+    fxLast = 0;
+    fxSlow = 0;
+    requestAnimationFrame(animateConfetti);
+}
+
+function animateConfetti(now) {
+    const ms = fxLast ? now - fxLast : 16.7;
+    fxLast = now;
+    const k = Math.min(ms / 16.7, 4); // скільки «звичайних» кадрів минуло
+    fxSlow = ms > 24 ? fxSlow + 1 : 0;
+    if (fxSlow >= 6) { fxQuality = Math.max(0.4, fxQuality * 0.7); fxSlow = 0; }
+
     confettiCtx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
 
     confettiPieces = confettiPieces.filter(p => p.opacity > 0);
@@ -3101,32 +3119,31 @@ function animateConfetti() {
 
     if (confettiPieces.length === 0 && fireworkParticles.length === 0) {
         confettiAnimating = false;
+        confettiCanvas.style.display = 'none';
         return;
     }
 
-    drawFireworkParticles();
+    drawFireworkParticles(k);
 
     confettiPieces.forEach(p => {
-        p.x += p.vx;
-        p.y += p.vy;
-        p.vy += 0.05;
-        p.rotation += p.rotationSpeed;
-        p.vx *= 0.99;
+        p.x += p.vx * k;
+        p.y += p.vy * k;
+        p.vy += 0.05 * k;
+        p.rotation += p.rotationSpeed * k;
+        p.vx *= Math.pow(0.99, k);
 
         if (p.y > confettiCanvas.height - 50) {
-            p.opacity -= 0.02;
+            p.opacity -= 0.02 * k;
         }
 
-        confettiCtx.save();
-        confettiCtx.translate(p.x, p.y);
-        confettiCtx.rotate((p.rotation * Math.PI) / 180);
+        const r = (p.rotation * Math.PI) / 180, cos = Math.cos(r), sin = Math.sin(r);
+        confettiCtx.setTransform(cos, sin, -sin, cos, p.x, p.y);
         confettiCtx.globalAlpha = Math.max(0, p.opacity);
         confettiCtx.fillStyle = p.color;
-        confettiCtx.beginPath();
-        confettiCtx.roundRect(-p.w / 2, -p.h / 2, p.w, p.h, 2);
-        confettiCtx.fill();
-        confettiCtx.restore();
+        confettiCtx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
     });
+    confettiCtx.setTransform(1, 0, 0, 1, 0, 0);
+    confettiCtx.globalAlpha = 1;
 
     requestAnimationFrame(animateConfetti);
 }
@@ -3141,10 +3158,27 @@ const FIREWORK_COLORS = [
     '#C58BFF', '#FF9C5E', '#FFF7A1', '#FF7EEB',
 ];
 
+// Іскра з м'яким ореолом малюється один раз на колір, далі лише копіюється (drawImage) —
+// це в рази дешевше, ніж щокадру креслити по два кола на кожну іскру.
+const SPARK = 48;
+const sparkSprites = {};
+function sparkSprite(color) {
+    if (sparkSprites[color]) return sparkSprites[color];
+    const c = document.createElement('canvas');
+    c.width = c.height = SPARK;
+    const g = c.getContext('2d'), m = SPARK / 2;
+    g.fillStyle = color;
+    g.globalAlpha = 0.3;
+    g.beginPath(); g.arc(m, m, m, 0, Math.PI * 2); g.fill();
+    g.globalAlpha = 1;
+    g.beginPath(); g.arc(m, m, m / 2.4, 0, Math.PI * 2); g.fill();
+    return (sparkSprites[color] = c);
+}
+
 function spawnFireworkBurst(x, y) {
     const color = FIREWORK_COLORS[Math.floor(Math.random() * FIREWORK_COLORS.length)];
     const color2 = FIREWORK_COLORS[Math.floor(Math.random() * FIREWORK_COLORS.length)];
-    const count = 55 + Math.floor(Math.random() * 25);
+    const count = Math.round((50 + Math.random() * 20) * fxQuality);
     for (let i = 0; i < count; i++) {
         const angle = (Math.PI * 2 * i) / count + Math.random() * 0.2;
         const speed = 2.5 + Math.random() * 6;
@@ -3177,42 +3211,31 @@ function launchFireworks() {
             const x = confettiCanvas.width * (0.1 + Math.random() * 0.8);
             const y = confettiCanvas.height * (0.12 + Math.random() * 0.5);
             spawnFireworkBurst(x, y);
-            if (!confettiAnimating) {
-                confettiAnimating = true;
-                animateConfetti();
-            }
+            startFx();
         }, i * 320);
     }
 }
 
-function drawFireworkParticles() {
+function drawFireworkParticles(k) {
     if (fireworkParticles.length === 0) return;
-    confettiCtx.save();
+    const drag = Math.pow(0.985, k);
     fireworkParticles.forEach(p => {
-        p.x += p.vx;
-        p.y += p.vy;
-        p.vx *= 0.985;
-        p.vy = p.vy * 0.985 + 0.05; // drag + gravity
-        p.life -= p.decay;
+        p.x += p.vx * k;
+        p.y += p.vy * k;
+        p.vx *= drag;
+        p.vy = p.vy * drag + 0.05 * k; // drag + gravity
+        p.life -= p.decay * k;
+        if (p.life <= 0) return;
 
         // twinkle as the spark burns out
         const alpha = p.life < 0.35 && Math.random() < 0.3 ? p.life * 0.3 : p.life;
         const a = Math.max(0, alpha);
         const r = p.size * (0.5 + p.life * 0.5);
-        confettiCtx.fillStyle = p.color;
-
-        // soft halo behind the bright core (cheaper than shadowBlur on mobile)
-        confettiCtx.globalAlpha = a * 0.3;
-        confettiCtx.beginPath();
-        confettiCtx.arc(p.x, p.y, r * 2.4, 0, Math.PI * 2);
-        confettiCtx.fill();
-
+        const d = r * 2.4 * 2; // розмір разом з ореолом
         confettiCtx.globalAlpha = a;
-        confettiCtx.beginPath();
-        confettiCtx.arc(p.x, p.y, r, 0, Math.PI * 2);
-        confettiCtx.fill();
+        confettiCtx.drawImage(sparkSprite(p.color), p.x - d / 2, p.y - d / 2, d, d);
     });
-    confettiCtx.restore();
+    confettiCtx.globalAlpha = 1;
 }
 
 // --- Floating Decorations ---
@@ -3248,6 +3271,8 @@ function createGarland() {
     let path = `M0 ${top}`;
     for (let k = 0; k < n; k++) path += ` Q${k * P + P / 2} ${sag} ${(k + 1) * P} ${top}`;
     let html = `<svg class="garland-wire" width="${n * P}" height="30" viewBox="0 0 ${n * P} 30"><path d="${path}"/></svg>`;
+    // Згаслі лампочки намальовані раз і назавжди; поверх — два шари увімкнених, що мерехтять прозорістю
+    const lit = ['', ''];
     let i = 0;
     for (let k = 0; k < n; k++) {
         [0.3, 0.7].forEach(t => {
@@ -3255,11 +3280,13 @@ function createGarland() {
             const y = (1 - t) * (1 - t) * top + 2 * t * (1 - t) * sag + t * t * top; // точка на дузі
             const tilt = t < 0.5 ? 12 : -12;
             const c = GARLAND_COLORS[i % GARLAND_COLORS.length];
-            html += `<span class="garland-bulb g${i % 2}" style="left:${x}px;top:${y - 1}px;--c:${c};transform:rotate(${tilt}deg)"></span>`;
+            const bulb = `<span class="garland-bulb" style="left:${x}px;top:${y - 1}px;--c:${c};transform:rotate(${tilt}deg)"></span>`;
+            html += bulb;
+            lit[i % 2] += bulb;
             i++;
         });
     }
-    el.innerHTML = html;
+    el.innerHTML = html + lit.map((b, g) => `<div class="garland-lights g${g}">${b}</div>`).join('');
 }
 
 let garlandResizeTimer = null;
