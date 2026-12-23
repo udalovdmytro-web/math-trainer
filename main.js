@@ -65,6 +65,7 @@ const CONFIG = {
     grade2OpMin: 3,          // «Додавання / Віднімання (2 клас)»: що додаємо / віднімаємо — від grade2OpMin
     grade2OpMax: 19,         //   до grade2OpMax (25 + 17, 64 − 8), завжди з переходом через десяток
     fixRounds: 10,           // «Робота над помилками»: найбільше прикладів у рівні
+    wordsEnabled: false,     // «Задачі» тимчасово сховано (заскладні для дитини); true — повернути всюди
     wordRounds: 10,          // «Задачі»: задач у рівні
     dailyDivisionMin: 3,     // ділення закриває завдання дня, лише якщо в рівні щонайменше стільки різних чисел
     statsCap: 1500,          // скільки прикладів тримаємо в статистиці (ліміт індексів документа Firestore)
@@ -285,7 +286,8 @@ function updateEconomyUI() {
 }
 
 // Режими, які по черзі стають «завданням дня» (бліц та екзамен — ні)
-const DAILY_TASK_MODES = ['addition', 'multiplication', 'subtraction', 'logic', 'division', 'plusminus', 'tens', 'add2', 'sub2', 'words'];
+const DAILY_TASK_MODES = ['addition', 'multiplication', 'subtraction', 'logic', 'division', 'plusminus', 'tens', 'add2', 'sub2']
+    .concat(CONFIG.wordsEnabled ? ['words'] : []);
 
 // Чи зараховується цей рівень у завдання дня. «Через десяток» — лише «Сам» і «Великі числа»:
 // «Друзі числа 10» надто легкі, а «Крок за кроком» — це підказка, а не самостійний рахунок.
@@ -583,7 +585,8 @@ function goToMenu() {
 // ===== SESSION PERSISTENCE (no restart loophole) =====
 // A started 20-question game or exam is saved after every question and must be
 // finished — pressing "back" no longer restarts it; the child resumes where they left off.
-const RESUMABLE_MODES = ['addition', 'subtraction', 'multiplication', 'division', 'logic', 'plusminus', 'tens', 'add2', 'sub2', 'fix', 'words'];
+const RESUMABLE_MODES = ['addition', 'subtraction', 'multiplication', 'division', 'logic', 'plusminus', 'tens', 'add2', 'sub2', 'fix']
+    .concat(CONFIG.wordsEnabled ? ['words'] : []);
 function isResumableMode() { return isResumableModeName(state.mode); }
 
 // Modes that get a per-question results table at the end (example / right-wrong / seconds)
@@ -1540,6 +1543,7 @@ function problemFromKey(key) {
                  label: q.text.includes('?') ? q.text.replace('?', q.answer) : `${q.text} ${q.answer}` };
     }
     if (/^w[12]:/.test(key)) {
+        if (!CONFIG.wordsEnabled) return null; // не показувати задачі й у «Роботі над помилками»
         const cat = wordCategories(key.slice(0, 2)).find(c => c.factKey === key);
         return cat ? makeWordProblem(cat) : null;
     }
@@ -1585,6 +1589,7 @@ function startFix() {
 }
 
 function updateFixCard() {
+    document.getElementById('btn-words').style.display = CONFIG.wordsEnabled ? '' : 'none';
     const el = document.getElementById('fix-desc');
     if (!el) return;
     const { errors, slow } = fixCandidates();
